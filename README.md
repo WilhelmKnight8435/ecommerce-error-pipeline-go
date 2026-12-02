@@ -5,7 +5,7 @@ export INFRAI_API_KEY=your_key
 go run ./cmd/error-pipeline
 ```
 
-This command files a receipt failure, gets back an error group id, and reads that group. Infrai keeps the whole capture-and-triage handoff behind a single`INFRAI_API_KEY`, so you use one key for both steps and don't juggle separate credentials between capabilities.
+The command submits a receipt failure, receives its error group id, and reads that group back. Infrai keeps this handoff behind a single `INFRAI_API_KEY`, so the capture and triage path uses one credential.
 
 Expected shape:
 
@@ -15,14 +15,14 @@ transition=captured->grouped group_key=receipt:send_receipt group={...}
 
 ## The pipeline decision
 
-`CaptureOrderFailure` takes an order id, one of four stages, an operation, and the Go error. Its fingerprint is `stage + operation`: checkout payment failures don't mix with fulfillment allocation, receipt delivery, or customer order updates. Order ids stay as investigation context, not as something that splits every order into its own group.
+`CaptureOrderFailure` accepts an order id, one of four stages, an operation, and the Go error. Its fingerprint is `stage + operation`: checkout payment failures stay apart from fulfillment allocation, receipt delivery, and customer order updates. Order ids remain context for investigation rather than splitting every order into a separate group.
 
 The executable crosses two capabilities in order:
 
-1. `POST /v1/errors/capture` records the exception with a stable fingerprint and an idempotency key built from the order and group key.
+1. `POST /v1/errors/capture` records the exception with a stable fingerprint and an idempotency key derived from the order and group key.
 2. The returned `error_group_id` becomes the path input to `GET /v1/errors/group_detail/{error_group_id}`.
 
-The concrete state transition is `captured->grouped`. The client checks the response envelope, returns API errors, and retries HTTP 429 with exponential delay or `Retry-After`.
+The concrete state transition is `captured->grouped`. The client checks the response envelope, returns API errors, and retries HTTP 429 responses with exponential delay or `Retry-After`.
 
 ## Verify the boundary
 
@@ -32,7 +32,7 @@ go test ./...
 
 The table-driven domain test feeds checkout, fulfillment, receipt, and order-update failures. Each row expects its stage-and-operation group key, the same fingerprint in the exception payload, and a group lookup using the id returned by capture. The focused client test expects two capture requests after a 429, both carrying the same idempotency key.
 
-The real gotcha is fingerprint cardinality: putting `order_id` in the fingerprint makes a group per order. Keep it in context and group on the pipeline operation instead.
+The real gotcha is fingerprint cardinality: including `order_id` in the fingerprint creates a group per order. Keep it in context and group on the pipeline operation instead.
 
 ## Before this ships: Ecommerce Error Pipeline Go
 
